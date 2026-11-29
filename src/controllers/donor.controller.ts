@@ -205,6 +205,7 @@ export const loginDoner = async (
 			},
 		});
 	} catch (err) {
+		console.error(err);
 		const errMsg = err instanceof Error ? err.message : 'Something went wrong!';
 		res.status(500).json({
 			ok: false,

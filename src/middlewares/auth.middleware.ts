@@ -1,12 +1,15 @@
 import type { NextFunction, Request, Response } from 'express';
-import jwt, { JsonWebTokenError } from 'jsonwebtoken';
+import jwt from 'jsonwebtoken';
 import { prismaClient } from '../lib/prisma.js';
 
+export interface JwtPayload {
+	id: string;
+	email: string;
+	type: 'staffMember' | 'donor';
+}
+
 export interface AuthLocals {
-	session: {
-		id: string;
-		type: 'staffMember' | 'donor';
-	};
+	session: JwtPayload;
 }
 
 export const auth = async (
@@ -22,10 +25,9 @@ export const auth = async (
 		});
 		return;
 	}
-
 	//////////
 	const authorization = req.header('Authorization');
-	const match = authorization?.match(/^Bearer\s+(\S)$/i);
+	const match = authorization?.match(/^Bearer\s+(\S+)$/i);
 	if (!match) {
 		res.status(401).json({
 			ok: false,
@@ -33,25 +35,45 @@ export const auth = async (
 		});
 		return;
 	}
-
 	//////////
 	try {
-		const jwtPayload = jwt.verify(match[1]!, jwtSecret);
-		if (
-			!jwtPayload
-			|| typeof jwtPayload !== 'object'
-			|| typeof jwtPayload.email !== 'string'
-			|| !jwtPayload.id
-			|| !jwtPayload.type
-		)
+		const jwtPayload = //verify //(token, env_secret)
+			jwt.verify(match[1] as string, jwtSecret) as JwtPayload;
+		if (!jwtPayload || !jwtPayload.id || !jwtPayload.type) return;
+		///////////////
+		const { id, email, type } = jwtPayload as JwtPayload;
+		///////////////
+		const user = //
+			type === 'donor'
+				? await prismaClient.donor.findUnique({ where: { id } })
+				: await prismaClient.staffMember.findUnique({ where: { id } });
+		///////////////
+		if (!user) {
+			res.status(402).json({
+				ok: false,
+				message: `This user account is not found!!`,
+			});
 			return;
-		//
-		res.locals.session = {
-			id: jwtPayload.id,
-			type: jwtPayload.type,
-		};
+		} else if (user.status !== 'ACTIVE') {
+			res.status(403).json({
+				ok: false,
+				message: `This user account is ${user.status.toLowerCase}!!`,
+			});
+			return;
+		}
+		// store a session in response locals, and
+		// proceed to the next async after-middleware function
+		res.locals.session = { id, email, type } as JwtPayload;
+		///////////////
+		next();
+		///////////////
 	} catch (err) {
-		if (err instanceof JsonWebTokenError) {
+		if (err instanceof jwt.JsonWebTokenError) {
+			res.status(403).json({
+				ok: false,
+				message: 'Unauthorized',
+			});
+		} else if (err instanceof Error) {
 			res.status(403).json({
 				ok: false,
 				message: 'Unauthorized',
@@ -59,11 +81,9 @@ export const auth = async (
 		}
 		throw err;
 	}
-
-	//////////
-	next();
 };
 
+// Works with the id in req.params
 export const owner = async (
 	req: Request,
 	res: Response<unknown, AuthLocals>,
@@ -115,7 +135,7 @@ export const owner = async (
 	next();
 };
 
-// This works only with hospital users
+// This works only with staff members
 export const ownerOrAdmin = async (
 	req: Request,
 	res: Response<unknown, AuthLocals>,
@@ -123,13 +143,10 @@ export const ownerOrAdmin = async (
 ): Promise<void> => {
 	//////////////////
 	const resSession = (res.locals as AuthLocals).session;
+	const { id, type } = resSession;
 	const paramsId = req.params.id;
 	//////////////////
-	if (
-		!resSession
-		|| !resSession.type
-		|| (resSession.type !== 'donor' && resSession.type !== 'staffMember')
-	) {
+	if (!resSession || !id || !type || type !== 'staffMember') {
 		res.status(401).json({
 			ok: false,
 			message: 'Unauthorized',
@@ -138,7 +155,7 @@ export const ownerOrAdmin = async (
 	}
 	//////////////
 	const user = await prismaClient.staffMember.findUnique({
-		where: { id: resSession.id },
+		where: { id },
 	});
 
 	// // // // // //
@@ -150,7 +167,7 @@ export const ownerOrAdmin = async (
 		return;
 	}
 	////////////////
-	const isOwner = user.id === paramsId;
+	const isOwner = user.id == paramsId;
 	const isAdmin = user.role === 'HOSPITAL_ADMIN';
 	////////////////
 	if (!isOwner && !isAdmin) {
@@ -171,8 +188,9 @@ export const admin = async (
 ): Promise<void> => {
 	//////////////////
 	const resSession = (res.locals as AuthLocals).session;
+	const { id, type } = resSession;
 	//////////////////
-	if (!resSession || resSession.type !== 'staffMember') {
+	if (!resSession || !id || !type || type !== 'staffMember') {
 		res.status(401).json({
 			ok: false,
 			message: 'Unauthorized',
@@ -181,7 +199,7 @@ export const admin = async (
 	}
 	////////////////
 	const user = await prismaClient.staffMember.findUnique({
-		where: { id: resSession.id },
+		where: { id },
 	});
 	////////////////
 	if (!user) {
@@ -193,6 +211,90 @@ export const admin = async (
 	}
 	////////////////
 	const isAdmin = user.role === 'HOSPITAL_ADMIN';
+	////////////////
+	if (!isAdmin) {
+		res.status(403).json({
+			ok: false,
+			message: 'Action Forbidden !!',
+		});
+		return;
+	}
+	/////////////////////
+	next();
+};
+
+export const verifier = async (
+	req: Request,
+	res: Response<unknown, AuthLocals>,
+	next: NextFunction,
+): Promise<void> => {
+	//////////////////
+	const resSession = (res.locals as AuthLocals).session;
+	const { id, type } = resSession;
+	//////////////////
+	if (!resSession || !id || !type || type !== 'staffMember') {
+		res.status(401).json({
+			ok: false,
+			message: 'Unauthorized',
+		});
+		return;
+	}
+	////////////////
+	const user = await prismaClient.staffMember.findUnique({
+		where: { id },
+	});
+	////////////////
+	if (!user) {
+		res.status(401).json({
+			ok: false,
+			message: 'Unauthorized',
+		});
+		return;
+	}
+	////////////////
+	const isAdmin = user.role === 'MEDICAL_VERIFIER';
+	////////////////
+	if (!isAdmin) {
+		res.status(403).json({
+			ok: false,
+			message: 'Action Forbidden !!',
+		});
+		return;
+	}
+	/////////////////////
+	next();
+};
+
+export const coordinator = async (
+	req: Request,
+	res: Response<unknown, AuthLocals>,
+	next: NextFunction,
+): Promise<void> => {
+	//////////////////
+	const resSession = (res.locals as AuthLocals).session;
+	const { id, type } = resSession;
+	//////////////////
+	if (!resSession || !id || !type || type !== 'staffMember') {
+		res.status(401).json({
+			ok: false,
+			message: 'Unauthorized',
+		});
+		return;
+	}
+	////////////////
+	const user = await prismaClient.staffMember.findUnique({
+		where: { id },
+	});
+	////////////////
+	if (!user) {
+		res.status(401).json({
+			ok: false,
+			message: 'Unauthorized',
+		});
+		return;
+	}
+	////////////////
+	const isAdmin = user.role === 'COORDINATOR';
 	////////////////
 	if (!isAdmin) {
 		res.status(403).json({

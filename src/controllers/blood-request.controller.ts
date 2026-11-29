@@ -31,7 +31,9 @@ export const getAllRequests = async (
 
 	try {
 		// // SERVER TRY/CATCH(500) BLOCK
-		const requests = await prisma.bloodRequest.findMany();
+		const requests = await prisma.bloodRequest.findMany({
+			include: { candidates: true },
+		});
 
 		res.status(200).json({
 			ok: true,
@@ -61,8 +63,9 @@ export const getRequest = async (
 
 	// SERVER TRY/CATCH(500) BLOCK
 	try {
-		const request = await prisma.bloodRequest.findMany({
+		const request = await prisma.bloodRequest.findUnique({
 			where: { id },
+			include: { candidates: true },
 		});
 		//
 		res.status(200).json({
@@ -84,6 +87,9 @@ export const createRequest = async (
 ): Promise<void> => {
 	// REQUSET VARIABLES
 	const newRequest = req.body;
+	// const candidates = Array.isArray(newRequest?.candidates)
+	// 	? newRequest.candidates
+	// 	: [];
 
 	// NON-SERVER LOGIC, BEFORE ANY DB OPERATIONS
 	if (!newRequest) {
@@ -96,8 +102,18 @@ export const createRequest = async (
 
 	// SERVER TRY/CATCH(500) BLOCK
 	try {
+		// const { candidates: _candidates, ...requestData } = newRequest;
 		const newRequestRow = await prisma.bloodRequest.create({
 			data: newRequest,
+			// data: {
+			// 	...requestData,
+			// 	candidates: candidates.length
+			// 		? {
+			// 				connect: candidates.map((id: string) => ({ id })),
+			// 			}
+			// 		: undefined,
+			// },
+			// include: { candidates: true },
 		});
 		res.status(200).json({
 			ok: true,
