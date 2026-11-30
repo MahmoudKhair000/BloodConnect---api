@@ -1,38 +1,40 @@
 # BloodConnect API
 
-BloodConnect is a REST API for coordinating blood donations between hospitals, staff members, and donors. It manages hospitals, donors, blood requests, donations, and authentication data using Express, Prisma, and PostgreSQL.
-
-## Tech Stack
-
-- Node.js and TypeScript
-- Express 5
-- Prisma 7
-- PostgreSQL 17
-- PostgreSQL adapter (`@prisma/adapter-pg`)
-- JSON Web Tokens and bcrypt
-- Docker Compose
-- pnpm
+BloodConnect is a REST API for coordinating blood donations among hospitals, staff members, and donors. It is built with Express 5, TypeScript, Prisma 7, and PostgreSQL.
 
 ## Features
 
 - Donor registration and login
-- Donor listing, lookup, registration, login, and editing
-- Hospital listing and lookup
-- Blood request listing and lookup
-- Prisma models for hospitals, staff, donors, blood requests, and donations
-- PostgreSQL migration support
+- Staff member creation, login, roles, and account status management
+- Hospital creation, listing, lookup, and editing
+- Blood request creation, listing, and lookup
+- JWT bearer authentication for protected routes
+- Password hashing with bcrypt
+- PostgreSQL database migrations and Prisma Studio
 
-Some route and controller modules are placeholders in the current implementation. The `/auth` and `/donations` route groups do not expose any endpoints yet.
+## Technology
+
+| Component | Technology |
+| --- | --- |
+| Runtime | Node.js |
+| Language | TypeScript |
+| HTTP framework | Express 5 |
+| ORM | Prisma 7 |
+| Database | PostgreSQL 17 |
+| PostgreSQL driver | `@prisma/adapter-pg` |
+| Authentication | JSON Web Tokens and bcrypt |
+| Package manager | pnpm |
+| Local database | Docker Compose |
 
 ## Requirements
 
 - Node.js 20 or newer
 - pnpm 11
-- Docker and Docker Compose, or a PostgreSQL database
+- Docker and Docker Compose, or an existing PostgreSQL database
 
-## Environment Variables
+## Configuration
 
-Create a `.env` file in the project root:
+Create `.env` in the project root.
 
 ```dotenv
 POSTGRES_USER=bloodconnect
@@ -40,17 +42,46 @@ POSTGRES_PASSWORD=replace-with-a-secure-password
 POSTGRES_DB=bloodconnect
 DATABASE_URL=postgresql://bloodconnect:replace-with-a-secure-password@localhost:5433/bloodconnect
 JWT_SECRET=replace-with-a-long-random-secret
+SEED_PASSWORD=replace-with-a-development-only-password
 ```
 
-The `POSTGRES_*` variables configure the Docker database. `DATABASE_URL` is used by Prisma and the application. `JWT_SECRET` is required for donor login.
+- `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` configure the Docker PostgreSQL container.
+- `DATABASE_URL` is required by both the Prisma configuration and the running application.
+- `JWT_SECRET` is required for staff and donor login and for authentication middleware.
+- `SEED_PASSWORD` is optional and is used only by the development seed script.
 
-## Start the Database
+Never commit real credentials or `.env` files.
+
+## Local Setup
+
+1. Install dependencies:
+
+```powershell
+pnpm install
+```
+
+2. Start PostgreSQL:
 
 ```powershell
 docker compose up -d postgres
 ```
 
-The database is available on host port `5433`. Docker Compose also creates a persistent `postgres_data` volume.
+PostgreSQL is exposed on host port `5433`. Docker Compose uses the `postgres_data` volume to persist database data.
+
+3. Generate the Prisma client and apply migrations:
+
+```powershell
+pnpm prisma:generate
+pnpm prisma:migrate
+```
+
+4. Start the API:
+
+```powershell
+pnpm dev
+```
+
+The server listens at `http://localhost:3000`.
 
 To stop the database:
 
@@ -58,55 +89,144 @@ To stop the database:
 docker compose down
 ```
 
-To remove the database volume as well:
+To stop it and delete all persisted database data:
 
 ```powershell
 docker compose down -v
 ```
 
-## Install and Run
+## Build and Run
+
+Development:
 
 ```powershell
-pnpm install
-pnpm prisma:generate
-pnpm prisma:migrate
 pnpm dev
 ```
 
-The development server listens on `http://localhost:3000`.
-
-For a production-style local build:
+Production-style build and run:
 
 ```powershell
 pnpm build
 pnpm start
 ```
 
+The build outputs JavaScript to `dist/`; `pnpm start` runs `dist/server.js`.
+
 ## Database Commands
 
 | Command | Purpose |
 | --- | --- |
-| `pnpm prisma:generate` | Generate the Prisma client |
+| `pnpm prisma:generate` | Generate the Prisma client in `src/generated/prisma` |
 | `pnpm prisma:migrate` | Create and apply a development migration |
 | `pnpm prisma:studio` | Open Prisma Studio |
-| `pnpm prisma:reset` | Reset the database and apply migrations |
+| `pnpm prisma:reset` | Reset the database and reapply migrations |
+| `pnpm prisma:seed` | Insert or update the sample development dataset using `tsx` |
 
-## API Routes
+The seed script is idempotent and uses fixed IDs for repeatable seeding. Set `SEED_PASSWORD` in `.env` to choose the password for all sample accounts; otherwise it uses `Password123!`.
 
-All JSON request bodies use `Content-Type: application/json`.
+```powershell
+pnpm prisma:seed
+```
+
+For development only, the seed creates:
+
+- `admin@bloodconnect.local` (`HOSPITAL_ADMIN`)
+- `coordinator@bloodconnect.local` (`COORDINATOR`)
+- `verifier@bloodconnect.local` (`MEDICAL_VERIFIER`)
+- `donor.one@bloodconnect.local`
+- `donor.two@bloodconnect.local`
+
+Use `prisma migrate deploy` separately when applying existing migrations in a deployment environment:
+
+```powershell
+pnpm exec prisma migrate deploy
+```
+
+## API Overview
+
+Send JSON request bodies with:
+
+```text
+Content-Type: application/json
+```
+
+Successful list and lookup controllers generally return:
+
+```json
+{
+  "ok": true,
+  "message": "Description",
+  "data": {}
+}
+```
+
+Error responses generally use:
+
+```json
+{
+  "ok": false,
+  "message": "Description"
+}
+```
+
+No `/auth` route group is mounted. Authentication is handled directly by staff and donor login routes.
+
+### Authentication
+
+Include a returned JWT in protected requests:
+
+```text
+Authorization: Bearer <token>
+```
+
+JWTs identify either a `staffMember` or a `donor`. Staff and donor logins currently issue tokens with one-hour and three-hour lifetimes respectively.
+
+Protected donor operations require the authenticated donor to own the requested donor ID. Staff account administration routes require a staff JWT and, where indicated, the `HOSPITAL_ADMIN` role.
+
+### Staff
+
+| Method | Route | Access | Description |
+| --- | --- | --- | --- |
+| `GET` | `/staff` | Public in current routing | List staff |
+| `GET` | `/staff/hospital/:hid` | Public in current routing | List staff for a hospital |
+| `GET` | `/staff/member/:id` | Public in current routing | Get a staff member |
+| `POST` | `/staff/login` | Public | Authenticate a staff member |
+| `POST` | `/staff/new` | Staff + `HOSPITAL_ADMIN` | Create a staff member |
+| `POST` | `/staff/edit/:id` | Public in current routing | Edit a staff member |
+| `PUT` | `/staff/status/suspend/:id` | Staff + `HOSPITAL_ADMIN` | Suspend a staff account |
+| `PUT` | `/staff/status/activate/:id` | Staff + `HOSPITAL_ADMIN` | Activate a staff account |
+| `PUT` | `/staff/status/inactivate/:id` | Staff + `HOSPITAL_ADMIN` | Inactivate a staff account |
+| `PATCH` | `/staff/role/admin/:id` | Public in current routing | Change a staff role to `HOSPITAL_ADMIN` |
+| `PATCH` | `/staff/role/verifier/:id` | Staff + `HOSPITAL_ADMIN` | Change a staff role to `MEDICAL_VERIFIER` |
+| `PATCH` | `/staff/role/coordinator/:id` | Staff + `HOSPITAL_ADMIN` | Change a staff role to `COORDINATOR` |
+
+Staff creation example:
+
+```json
+{
+  "firstName": "Alex",
+  "lastName": "Morgan",
+  "email": "alex.morgan@example.com",
+  "password": "replace-with-a-secure-password",
+  "hospitalId": "00000000-0000-0000-0000-000000000000",
+  "role": "COORDINATOR"
+}
+```
+
+Staff creation rejects the `HOSPITAL_ADMIN` role. Staff roles can be changed by the dedicated role endpoints.
 
 ### Donors
 
-| Method | Route | Description |
-| --- | --- | --- |
-| `GET` | `/donors` | List donors |
-| `GET` | `/donors/:id` | Get a donor by ID |
-| `POST` | `/donors/new` | Register a donor |
-| `POST` | `/donors/login` | Authenticate a donor |
-| `POST` | `/donors/edit/:id` | Update a donor |
-| `DELETE` | `/donors/:id` | Currently handled by the donor edit controller |
+| Method | Route | Access | Description |
+| --- | --- | --- | --- |
+| `GET` | `/donors` | Authenticated | List donors |
+| `GET` | `/donors/:id` | Authenticated | Get a donor |
+| `POST` | `/donors/new` | Public | Register a donor |
+| `POST` | `/donors/login` | Public | Authenticate a donor |
+| `POST` | `/donors/edit/:id` | Owner middleware; authentication is not attached by the route | Update a donor |
+| `DELETE` | `/donors/:id` | Owner/admin middleware; authentication is not attached by the route | Delegates to the donor edit controller |
 
-Example donor registration body:
+Donor registration example:
 
 ```json
 {
@@ -119,7 +239,7 @@ Example donor registration body:
 }
 ```
 
-Example login body:
+Login example:
 
 ```json
 {
@@ -128,27 +248,36 @@ Example login body:
 }
 ```
 
-Successful donor login returns a JWT. Send it in requests that require authentication using:
-
-```text
-Authorization: Bearer <token>
-```
+A donor login response contains the user and a `token` field.
 
 ### Hospitals
 
-| Method | Route | Description |
-| --- | --- | --- |
-| `GET` | `/hospitals` | List hospitals |
-| `GET` | `/hospitals/:id` | Get a hospital by ID |
+| Method | Route | Access | Description |
+| --- | --- | --- | --- |
+| `GET` | `/hospitals` | Public | List hospitals |
+| `GET` | `/hospitals/:id` | Public | Get a hospital |
+| `POST` | `/hospitals/new` | Public | Create a hospital |
+| `POST` | `/hospitals/edit/:id` | Staff + `HOSPITAL_ADMIN` | Update a hospital |
+
+Hospital creation example:
+
+```json
+{
+  "name": "Central Blood Center",
+  "city": "Example City",
+  "contactPhone": "+1234567890"
+}
+```
 
 ### Blood Requests
 
-| Method | Route | Description |
-| --- | --- | --- |
-| `GET` | `/requests` | List blood requests |
-| `GET` | `/requests/:id` | Get a blood request by ID |
+| Method | Route | Access | Description |
+| --- | --- | --- | --- |
+| `GET` | `/requests` | Public | List blood requests and included candidates |
+| `GET` | `/requests/:id` | Public | Get a blood request and included candidates |
+| `POST` | `/requests/new` | Public | Create a blood request |
 
-Example request fields supported by the Prisma model:
+Blood request creation example:
 
 ```json
 {
@@ -160,51 +289,88 @@ Example request fields supported by the Prisma model:
 }
 ```
 
+The `/donations` route is mounted, but its router currently has no endpoints.
+
 ## Data Model
 
-- `Hospital`: name, city, contact phone, and related staff and blood requests
-- `StaffMember`: hospital staff account with a staff role
-- `Donor`: donor identity, credentials, contact details, blood group, and verification state
-- `BloodRequest`: patient need, blood group, unit count, hospital, deadline, and status
-- `Donation`: relationship between a donor and a blood request
+- `Hospital`: name, city, contact phone, staff, and blood requests
+- `StaffMember`: identity, credentials, hospital, role, and account status
+- `Donor`: identity, credentials, contact details, blood group, verification status, and account status
+- `BloodRequest`: patient name, blood group, unit count, hospital, deadline, status, and candidate donors
+- `Donation`: a donor, blood request, donated unit count, and donation date
 
-Supported blood groups:
+### Blood Groups
 
 ```text
-A_POSITIVE, A_NEGATIVE
-B_POSITIVE, B_NEGATIVE
-AB_POSITIVE, AB_NEGATIVE
-O_POSITIVE, O_NEGATIVE
+A_POSITIVE  A_NEGATIVE
+B_POSITIVE  B_NEGATIVE
+AB_POSITIVE AB_NEGATIVE
+O_POSITIVE  O_NEGATIVE
 ```
 
-Blood request states:
+### Staff Roles
 
 ```text
-PENDING, COORDINATING, SCHEDULED, FULFILLED, CANCELLED
+COORDINATOR
+MEDICAL_VERIFIER
+HOSPITAL_ADMIN
+```
+
+### Account Statuses
+
+```text
+ACTIVE
+INACTIVE
+SUSPENDED
+```
+
+### Donor Verification Statuses
+
+```text
+UNVERIFIED
+PENDING
+VERIFIED
+REJECTED
+```
+
+### Blood Request Statuses
+
+```text
+PENDING
+COORDINATING
+SCHEDULED
+FULFILLED
+CANCELLED
 ```
 
 ## Project Structure
 
 ```text
 src/
-  app.ts                 Express application and route mounting
+  app.ts                 Express app and route mounting
   server.ts              HTTP server entry point
-  config/                Configuration
+  config/                Environment configuration
   controllers/           Request handlers
-  lib/                   Shared Prisma client
-  middlewares/           Authentication and error middleware
+  generated/prisma/      Generated Prisma client
+  lib/                   Prisma client setup
+  middlewares/           Authentication and authorization middleware
   routes/                Express route definitions
+  scripts/               Database utility scripts
   services/              Domain services
   utils/                 Shared utilities
 prisma/
-  schema.prisma          Database schema
-  migrations/            Database migrations
+  schema.prisma          Prisma data model
+  migrations/            PostgreSQL migrations
 compose.yaml             PostgreSQL development service
 prisma7.config.ts        Prisma datasource configuration
 ```
 
-## Notes
+## Current Implementation Notes
 
-- The API server currently listens on port `3000`.
-- Password hashes and JWT data must not be committed to source control.
-- `/auth`, `/donations`, and several controller/service capabilities are under development.
+- The API server is fixed to port `3000`; no `PORT` environment variable is currently used.
+- CORS middleware is present only as commented-out code.
+- Password hashes and JWT secrets must not be committed.
+- The `/donations` router has no registered endpoints.
+- The seed script creates sample accounts and a known development password. Do not use the seed data in production.
+- The donor edit and delete routes use owner/admin middleware without a preceding `auth` middleware, so they do not currently establish a valid session by themselves.
+- Several staff edit/status/role operations are routed without authentication or authorization where comments show middleware was disabled.
