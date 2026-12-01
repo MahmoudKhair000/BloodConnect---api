@@ -251,11 +251,20 @@ export const loginStaffMember = async (
 			{ expiresIn: '3 hours' },
 		);
 
+		const safeUser = {
+			id: user.id,
+			firstName: user.firstName,
+			lastName: user.lastName,
+			email: user.email,
+			hospitalId: user.hospitalId,
+			role: user.role,
+			status: user.status,
+		};
 		res.status(200).json({
 			ok: true,
 			message: 'Staff member signed in successfully!!',
 			token,
-			user,
+			user: safeUser,
 		});
 	} catch (err) {
 		const errMsg =

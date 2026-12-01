@@ -81,7 +81,7 @@ pnpm prisma:migrate
 pnpm dev
 ```
 
-The server listens at `http://localhost:3000`.
+The server listens at `http://localhost:4000` by default. Set `PORT` to override it.
 
 To stop the database:
 
@@ -109,6 +109,24 @@ Production-style build and run:
 pnpm build
 pnpm start
 ```
+
+## Docker Deployment
+
+Build and run the API image:
+
+```powershell
+docker build -t bloodconnect-api .
+docker run --rm -p 4000:4000 -e PORT=4000 -e "DATABASE_URL=postgresql://user:password@host:5432/database" -e "JWT_SECRET=replace-with-a-secure-secret" bloodconnect-api
+```
+
+In Northflank, configure the service to use the repository's `Dockerfile`, provide `DATABASE_URL` and `JWT_SECRET` as secrets/environment variables, and expose the same port configured in `PORT` (default `4000`). The image does not include a database; connect it to a PostgreSQL service and apply schema migrations before starting the API:
+
+```powershell
+$env:DATABASE_URL = "postgresql://user:password@host:5432/database"
+pnpm exec prisma migrate deploy
+```
+
+Do not use the development seed data in production.
 
 The build outputs JavaScript to `dist/`; `pnpm start` runs `dist/server.js`.
 
@@ -273,8 +291,8 @@ Hospital creation example:
 
 | Method | Route | Access | Description |
 | --- | --- | --- | --- |
-| `GET` | `/requests` | Public | List blood requests and included candidates |
-| `GET` | `/requests/:id` | Public | Get a blood request and included candidates |
+| `GET` | `/requests` | Public | List blood requests with linked donor candidates |
+| `GET` | `/requests/:id` | Public | Get a blood request with linked donor candidates |
 | `POST` | `/requests/new` | Public | Create a blood request |
 
 Blood request creation example:
@@ -289,7 +307,7 @@ Blood request creation example:
 }
 ```
 
-The `/donations` route is mounted, but its router currently has no endpoints.
+Request list and lookup responses include candidate donor IDs, names, blood groups, and verification statuses, but not donor credentials or contact details. The `/donations` route is mounted, but its router currently has no endpoints.
 
 ## Data Model
 
@@ -367,7 +385,7 @@ prisma7.config.ts        Prisma datasource configuration
 
 ## Current Implementation Notes
 
-- The API server is fixed to port `3000`; no `PORT` environment variable is currently used.
+- The API server listens on `PORT`, defaulting to `4000`.
 - CORS middleware is present only as commented-out code.
 - Password hashes and JWT secrets must not be committed.
 - The `/donations` router has no registered endpoints.

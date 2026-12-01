@@ -38,7 +38,6 @@ export const getAllDonors = async (
 		// // SERVER TRY/CATCH(500) BLOCK
 		const donors = await prisma.donor.findMany({
 			omit: {
-				isVerified: true,
 				passwordHash: true,
 			},
 		});
@@ -75,7 +74,6 @@ export const getDonorById = async (
 		const donors = await prisma.donor.findUnique({
 			where: { id },
 			omit: {
-				isVerified: true,
 				passwordHash: true,
 			},
 		});
@@ -99,17 +97,25 @@ export const createDonor = async (
 	const { firstName, lastName, email, contactPhone, bloodGroup, password } =
 		req.body;
 
-	// const salt = await bcrypt.genSalt(12);
-	const passwordHash = await bcrypt.hash(password, 12);
-	////////////////////////////////////////////////////
-	if (validator.isEmail(email)) {
+	if (
+		typeof firstName !== 'string' ||
+		!firstName ||
+		typeof lastName !== 'string' ||
+		!lastName ||
+		typeof email !== 'string' ||
+		!validator.isEmail(email) ||
+		typeof contactPhone !== 'string' ||
+		!contactPhone ||
+		typeof password !== 'string' ||
+		!password
+	) {
 		res.status(400).json({
 			ok: false,
-			message: 'Make sure you entered a valid email',
+			message: 'Enter valid donor details and a valid email address.',
 		});
-		///////
 		return;
 	}
+	const passwordHash = await bcrypt.hash(password, 12);
 	// SERVER TRY/CATCH(500) BLOCK
 	try {
 		const newDonor = await prisma.donor.create({
@@ -174,7 +180,7 @@ export const loginDoner = async (
 			return;
 		}
 		////////
-		const isValid = bcrypt.compare(password, donorUser?.passwordHash);
+		const isValid = await bcrypt.compare(password, donorUser.passwordHash);
 		if (!isValid) {
 			res.status(402).json({
 				ok: false,
@@ -195,12 +201,21 @@ export const loginDoner = async (
 				expiresIn: '1 hour',
 			},
 		);
-		////////
+		const safeDonor = {
+			id: donorUser.id,
+			firstName: donorUser.firstName,
+			lastName: donorUser.lastName,
+			email: donorUser.email,
+			contactPhone: donorUser.contactPhone,
+			status: donorUser.status,
+			verificationStatus: donorUser.verificationStatus,
+			bloodGroup: donorUser.bloodGroup,
+		};
 		res.status(200).json({
 			ok: true,
 			message: 'Donor logged in successfully!',
 			data: {
-				user: donorUser,
+				user: safeDonor,
 				token,
 			},
 		});
