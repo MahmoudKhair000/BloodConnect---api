@@ -1,4 +1,6 @@
 import express, { type Express } from 'express';
+import swaggerUi from 'swagger-ui-express';
+import openApiDocument from './config/openapi.js';
 //
 import requestRouter from './routes/blood-request.routes.js';
 import donorRouter from './routes/donor.routes.js';
@@ -22,6 +24,17 @@ const app: Express = express();
 // );
 
 app.use(express.json());
+
+app.get('/openapi.json', (_req, res) => {
+	res.json(openApiDocument);
+});
+app.use(
+	'/docs',
+	swaggerUi.serve,
+	swaggerUi.setup(openApiDocument, {
+		customSiteTitle: 'BloodConnect API Documentation',
+	}),
+);
 
 app.use('/staff', staffRouter);
 app.use('/donors', donorRouter);

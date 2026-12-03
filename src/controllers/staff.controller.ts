@@ -322,102 +322,34 @@ export const editStaffMember = async (
 };
 
 /* Account role */
-export const makeCoordinator = async (
-	req: Request, //
-	res: Response,
-) => {
-	////////////////
-	const { id } = req.params as { id: string };
-	////////////////
-	if (!id) {
-		res.status(402).json({
-			ok: false,
-			message: 'Request id was not found!!',
-		});
-	}
-	////////////////
-	try {
-		const staffMember = await prisma.staffMember.update({
-			where: { id },
-			data: { role: 'COORDINATOR' },
-		});
-		//
-		res.status(200).json({
-			ok: true,
-			message: 'Staff role changed successfully!!',
-			data: staffMember,
-		});
-	} catch (err) {
-		const errMsg =
-			err instanceof Error //
-				? err.message
-				: 'Something went wrong!!';
-		res.status(500).json({
-			ok: false,
-			message: errMsg,
-		});
-	}
-};
+const staffRoles = {
+	admin: 'HOSPITAL_ADMIN',
+	verifier: 'MEDICAL_VERIFIER',
+	coordinator: 'COORDINATOR',
+} as const;
 
-export const makeVerifier = async (
-	req: Request, //
+export const updateStaffRole = async (
+	req: Request,
 	res: Response,
-) => {
-	////////////////
-	const { id } = req.params as { id: string };
-	////////////////
-	if (!id) {
-		res.status(402).json({
+): Promise<void> => {
+	const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+	const role = Array.isArray(req.params.role)
+		? req.params.role[0]
+		: req.params.role;
+	if (!id || !role || !Object.hasOwn(staffRoles, role)) {
+		res.status(400).json({
 			ok: false,
-			message: 'Request id was not found!!',
+			message: 'A valid staff member id and role are required',
 		});
+		return;
 	}
-	////////////////
-	try {
-		const staffMember = await prisma.staffMember.update({
-			where: { id },
-			data: { role: 'MEDICAL_VERIFIER' },
-		});
-		//////////////
-		res.status(200).json({
-			ok: true,
-			message: 'Staff role changed successfully!!',
-			data: staffMember,
-		});
-	} catch (err) {
-		const errMsg =
-			err instanceof Error //
-				? err.message
-				: 'Something went wrong!!';
-		res.status(500).json({
-			ok: false,
-			message: errMsg,
-		});
-	}
-};
+	const selectedRole = staffRoles[role as keyof typeof staffRoles];
 
-export const makeAdmin = async (
-	req: Request, //
-	res: Response,
-) => {
-	////////////////
-	const { id } = req.params as { id: string };
-	////////////////
-	if (!id) {
-		res.status(402).json({
-			ok: false,
-			message: 'Request id was not found!!',
-		});
-	}
-	////////////////
 	try {
 		const staffMember = await prisma.staffMember.update({
 			where: { id },
-			data: {
-				role: 'HOSPITAL_ADMIN',
-			},
+			data: { role: selectedRole },
 		});
-		//
 		res.status(200).json({
 			ok: true,
 			message: 'Staff role changed successfully!!',
@@ -425,121 +357,48 @@ export const makeAdmin = async (
 		});
 	} catch (err) {
 		const errMsg =
-			err instanceof Error //
-				? err.message
-				: 'Something went wrong!!';
-		res.status(500).json({
-			ok: false,
-			message: errMsg,
-		});
+			err instanceof Error ? err.message : 'Something went wrong!!';
+		res.status(500).json({ ok: false, message: errMsg });
 	}
 };
 
 /* Account status */
-export const activate = async (
-	req: Request, //
-	res: Response,
-): Promise<void> => {
-	// REQUSET VARIABLES
-	const { id } = req.params as { id: string };
+const staffStatusActions = {
+	activate: 'ACTIVE',
+	inactivate: 'INACTIVE',
+	suspend: 'SUSPENDED',
+} as const;
 
-	// NON-SERVER LOGIC, BEFORE ANY DB OPERATIONS
-	if (!id) {
-		res.status(402).json({
-			ok: false,
-			message: 'id was not found!',
-		});
-		return;
-	}
-
-	// SERVER TRY/CATCH(500) BLOCK
-	try {
-		// const dbQuery = await prisma.staffMember.delete({
-		const dbQuery = await prisma.staffMember.update({
-			where: { id },
-			data: {
-				status: 'ACTIVE',
-			},
-		});
-
-		res.status(200).json({
-			ok: true,
-			message: 'Staff member account inactivated successfully!!',
-			data: dbQuery,
-		});
-	} catch (err) {
-		const errMsg =
-			err instanceof Error ? err.message : 'Something went wrong in server!!';
-		res.status(500).json({ ok: false, message: errMsg });
-	}
-};
-
-export const inactivate = async (
+export const updateStaffStatus = async (
 	req: Request,
 	res: Response,
 ): Promise<void> => {
-	// REQUSET VARIABLES
-	const { id } = req.params as { id: string };
+	const id = Array.isArray(req.params.id) //
+		? req.params.id[0]
+		: req.params.id;
 
-	// NON-SERVER LOGIC, BEFORE ANY DB OPERATIONS
-	if (!id) {
-		res.status(402).json({
+	const action = Array.isArray(req.params.action) //
+		? req.params.action[0]
+		: req.params.action;
+
+	if (!id || !action || !Object.hasOwn(staffStatusActions, action)) {
+		res.status(400).json({
 			ok: false,
-			message: 'id was not found!',
+			message: 'A valid staff member id and status action are required',
 		});
 		return;
 	}
+	const status = staffStatusActions[action as keyof typeof staffStatusActions];
 
-	// SERVER TRY/CATCH(500) BLOCK
 	try {
-		// const dbQuery = await prisma.staffMember.delete({
-		const dbQuery = await prisma.staffMember.update({
+		const staffMember = await prisma.staffMember.update({
 			where: { id },
-			data: {
-				status: 'INACTIVE',
-			},
+			data: { status },
 		});
-
 		res.status(200).json({
 			ok: true,
-			message: 'Staff member account inactivated successfully!!',
-			data: dbQuery,
-		});
-	} catch (err) {
-		const errMsg =
-			err instanceof Error ? err.message : 'Something went wrong in server!!';
-		res.status(500).json({ ok: false, message: errMsg });
-	}
-};
-
-export const suspend = async (
-	req: Request, //
-	res: Response,
-): Promise<void> => {
-	// REQUSET VARIABLES
-	const { id } = req.params as { id: string };
-
-	// NON-SERVER LOGIC, BEFORE ANY DB OPERATIONS
-	if (!id) {
-		res.status(402).json({
-			ok: false,
-			message: 'id was not found!',
-		});
-		return;
-	}
-
-	// SERVER TRY/CATCH(500) BLOCK
-	try {
-		// const dbQuery = await prisma.staffMember.delete({
-		const dbQuery = await prisma.staffMember.update({
-			where: { id },
-			data: { status: 'SUSPENDED' },
-		});
-
-		res.status(200).json({
-			ok: true,
-			message: 'Staff member account inactivated successfully!!',
-			data: dbQuery,
+			message: `Staff member account ${action}d successfully!!`,
+			data: staffMember,
 		});
 	} catch (err) {
 		const errMsg =

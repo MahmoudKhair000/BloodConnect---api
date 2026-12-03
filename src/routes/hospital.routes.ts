@@ -4,15 +4,36 @@ import {
 	editHospital,
 	getAllHospitals,
 	getHospitalById,
+	getHospitalInventory,
+	adjustHospitalInventory,
 } from '../controllers/hospital.controller.js';
 import { admin, auth } from '../middlewares/auth.middleware.js';
 
+/////////////
 const router: Router = Router();
 
+/////////////
 router.get('/', getAllHospitals);
-router.get('/:id', getHospitalById);
+router.get('/:id', auth, getHospitalById);
+router.get('/:id/inventory', getHospitalInventory);
+router.post(
+	'/new', //
+	auth,
+	admin,
+	createHospital,
+);
+router.post(
+	'/edit/:id', //
+	auth,
+	admin,
+	editHospital,
+);
+router.post(
+	'/:id/inventory/adjust', //
+	auth,
+	admin,
+	adjustHospitalInventory,
+);
 
-router.post('/new', createHospital);
-router.post('/edit/:id', auth, admin, editHospital);
-
+/////////////
 export default router;
